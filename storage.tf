@@ -129,5 +129,18 @@ resource "google_storage_bucket" "storage" {
     }
   }
 
+  dynamic "lifecycle_rule" {
+    for_each = var.litellm_code_execution_expiration_days == null ? [] : [var.litellm_code_execution_expiration_days]
+    content {
+      action {
+        type = "Delete"
+      }
+      condition {
+        age            = lifecycle_rule.value
+        matches_prefix = ["${local.litellm_code_execution_prefix}/"]
+      }
+    }
+  }
+
   labels = local.common_labels
 }

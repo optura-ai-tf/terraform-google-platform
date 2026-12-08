@@ -358,6 +358,42 @@ Set `storage_general_enabled = false` to skip. When enabled, configure:
 | `storage_general_service_account` | `app-storage` | Service account that gets bucket access via Workload Identity |
 | `storage_general_versioning` | `true` | Enable object versioning |
 
+### Feature: LiteLLM Code Execution (`litellm_code_execution_enabled`)
+
+Default: **`false`**. Set it to `true` to let a LiteLLM gateway run native code
+execution on Vertex AI. Requires `vertex_ai_enabled = true` and
+`storage_general_enabled = true`; the plan fails without them.
+
+The module creates a service account for the gateway only. It does not change
+the `vertex_ai` service account. The gateway's service account gets:
+
+- `roles/aiplatform.user` on the project.
+- `roles/storage.objectAdmin` on the general bucket, limited by an IAM condition
+  to objects under `litellm-gateway/`. It cannot list the bucket or touch other
+  objects. A missing object under the prefix still answers 404.
+- Workload Identity for the gateway's Kubernetes service account.
+
+| Input | Default | Description |
+|---|---|---|
+| `litellm_code_execution_namespace` | `core` | Kubernetes namespace of the gateway |
+| `litellm_code_execution_service_account` | `litellm` | Kubernetes service account of the gateway |
+| `litellm_code_execution_expiration_days` | `null` | Delete objects under `litellm-gateway/` this many days after they are written. `null` adds no rule. The rule stays when the feature is off, so leftover objects still expire. |
+
+Set these on the gateway from the outputs:
+
+| Output | Use |
+|---|---|
+| `litellm_code_execution_service_account_email` | `iam.gke.io/gcp-service-account` annotation on the gateway's Kubernetes service account |
+| `litellm_code_execution_gcs_bucket_name` | `GCS_BUCKET_NAME` env var (`<bucket>/litellm-gateway`). `GCS_BATCH_BUCKET_NAME` takes precedence: leave it unset or give it the same value. |
+
+The general bucket moves objects to Nearline after
+`storage_general_lifecycle_rules.nearline_after_days` (default 90), and Nearline
+bills an object for at least 30 days. An expiry between those two points deletes
+the object early but still costs the full 30 days.
+
+This feature does not create the Agent Platform instance that holds the
+sandboxes. It grants the access the gateway needs to call one.
+
 ### Feature: Cluster Access via Teleport (`access_mode`)
 
 Default: **`vpn`** — assumes an existing VPN or public endpoint access.
@@ -559,7 +595,7 @@ terraform-docs --config .terraform-docs.yml ./gcp
 | Name | Version |
 | ---- | ------- |
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.9.0 |
-| <a name="requirement_google"></a> [google](#requirement\_google) | >= 6.0 |
+| <a name="requirement_google"></a> [google](#requirement\_google) | >= 7.25 |
 | <a name="requirement_google-beta"></a> [google-beta](#requirement\_google-beta) | >= 6.0 |
 | <a name="requirement_helm"></a> [helm](#requirement\_helm) | >= 3.1 |
 | <a name="requirement_http"></a> [http](#requirement\_http) | >= 3.4 |
@@ -572,7 +608,7 @@ terraform-docs --config .terraform-docs.yml ./gcp
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_google"></a> [google](#provider\_google) | >= 6.0 |
+| <a name="provider_google"></a> [google](#provider\_google) | >= 7.25 |
 | <a name="provider_google-beta"></a> [google-beta](#provider\_google-beta) | >= 6.0 |
 | <a name="provider_helm"></a> [helm](#provider\_helm) | >= 3.1 |
 | <a name="provider_kubectl"></a> [kubectl](#provider\_kubectl) | ~> 1.14 |
@@ -626,6 +662,7 @@ No modules.
 | [google_project_iam_member.gke_nodes_metric_writer](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_iam_member) | resource |
 | [google_project_iam_member.gke_nodes_monitoring_viewer](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_iam_member) | resource |
 | [google_project_iam_member.gke_nodes_resource_metadata_writer](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_iam_member) | resource |
+| [google_project_iam_member.litellm_aiplatform_user](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_iam_member) | resource |
 | [google_project_iam_member.teleport_db_cloudsql_client](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_iam_member) | resource |
 | [google_project_iam_member.teleport_db_cloudsql_instance_user](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_iam_member) | resource |
 | [google_project_iam_member.teleport_db_cloudsql_viewer](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_iam_member) | resource |
@@ -635,10 +672,12 @@ No modules.
 | [google_project_service.container_scanning](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_service) | resource |
 | [google_project_service.vertex_ai_api](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_service) | resource |
 | [google_service_account.gke_nodes](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/service_account) | resource |
+| [google_service_account.litellm](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/service_account) | resource |
 | [google_service_account.logging](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/service_account) | resource |
 | [google_service_account.storage](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/service_account) | resource |
 | [google_service_account.teleport_db](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/service_account) | resource |
 | [google_service_account.vertex_ai](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/service_account) | resource |
+| [google_service_account_iam_member.litellm_workload_identity](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/service_account_iam_member) | resource |
 | [google_service_account_iam_member.logging_workload_identity](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/service_account_iam_member) | resource |
 | [google_service_account_iam_member.storage_workload_identity](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/service_account_iam_member) | resource |
 | [google_service_account_iam_member.teleport_db_token_creator](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/service_account_iam_member) | resource |
@@ -651,8 +690,10 @@ No modules.
 | [google_sql_user.teleport_iam](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/sql_user) | resource |
 | [google_storage_bucket.logging](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/storage_bucket) | resource |
 | [google_storage_bucket.storage](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/storage_bucket) | resource |
+| [google_storage_bucket_iam_member.litellm_object_admin](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/storage_bucket_iam_member) | resource |
 | [google_storage_bucket_iam_member.logging_object_admin](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/storage_bucket_iam_member) | resource |
 | [google_storage_bucket_iam_member.storage_object_admin](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/storage_bucket_iam_member) | resource |
+| [google_vertex_ai_reasoning_engine.code_execution](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/vertex_ai_reasoning_engine) | resource |
 | [helm_release.teleport_kube_agent](https://registry.terraform.io/providers/hashicorp/helm/latest/docs/resources/release) | resource |
 | [kubectl_manifest.cloudsql_bootstrap_creds](https://registry.terraform.io/providers/gavinbunney/kubectl/latest/docs/resources/manifest) | resource |
 | [kubectl_manifest.cloudsql_bootstrap_namespace](https://registry.terraform.io/providers/gavinbunney/kubectl/latest/docs/resources/manifest) | resource |
@@ -719,6 +760,10 @@ No modules.
 | <a name="input_gcp_project_id"></a> [gcp\_project\_id](#input\_gcp\_project\_id) | GCP project ID for all resources | `string` | n/a | yes |
 | <a name="input_kubernetes_version"></a> [kubernetes\_version](#input\_kubernetes\_version) | Kubernetes version for GKE cluster | `string` | `"1.35"` | no |
 | <a name="input_labels"></a> [labels](#input\_labels) | Additional labels to apply to all resources | `map(string)` | `{}` | no |
+| <a name="input_litellm_code_execution_enabled"></a> [litellm\_code\_execution\_enabled](#input\_litellm\_code\_execution\_enabled) | Create a service account for the LiteLLM gateway's native code execution<br/>on Vertex AI: roles/aiplatform.user on the project, and object read, write<br/>and delete under litellm-gateway/ in the general bucket, bound to the<br/>gateway's Kubernetes service account through Workload Identity. Separate<br/>from the vertex\_ai service account. Requires vertex\_ai\_enabled and<br/>storage\_general\_enabled. | `bool` | `false` | no |
+| <a name="input_litellm_code_execution_expiration_days"></a> [litellm\_code\_execution\_expiration\_days](#input\_litellm\_code\_execution\_expiration\_days) | Delete objects under litellm-gateway/ in the general bucket this many days<br/>after they are written. Null adds no rule. The rule does not need<br/>litellm\_code\_execution\_enabled, so objects left after the feature is turned<br/>off still expire. With storage\_general\_versioning, a deleted object stays<br/>noncurrent for storage\_general\_lifecycle\_rules.noncurrent\_days. Objects<br/>moved to Nearline are billed for at least 30 days. | `number` | `null` | no |
+| <a name="input_litellm_code_execution_namespace"></a> [litellm\_code\_execution\_namespace](#input\_litellm\_code\_execution\_namespace) | Kubernetes namespace of the LiteLLM gateway | `string` | `"core"` | no |
+| <a name="input_litellm_code_execution_service_account"></a> [litellm\_code\_execution\_service\_account](#input\_litellm\_code\_execution\_service\_account) | Kubernetes service account of the LiteLLM gateway | `string` | `"litellm"` | no |
 | <a name="input_master_ipv4_cidr_block"></a> [master\_ipv4\_cidr\_block](#input\_master\_ipv4\_cidr\_block) | CIDR block for GKE master nodes (must be /28, cannot overlap with other subnets) | `string` | `"172.16.0.0/28"` | no |
 | <a name="input_max_pods_per_node"></a> [max\_pods\_per\_node](#input\_max\_pods\_per\_node) | Maximum pods per node for every node pool. 110 is the GKE Standard default. Each node reserves a pods\_cidr block of at least twice this value (110 takes a /24), so raising it lowers the node count pods\_cidr can hold. Set it before the first apply: changing it later destroys every node pool, system included, before creating the new ones, so the cluster has no nodes until they are ready. Ignored when autopilot\_enabled = true. | `number` | `110` | no |
 | <a name="input_monitoring_enabled"></a> [monitoring\_enabled](#input\_monitoring\_enabled) | Whether to enable GKE monitoring (Cloud Monitoring integration) | `bool` | `true` | no |
@@ -763,6 +808,8 @@ No modules.
 | <a name="input_vertex_ai_enabled"></a> [vertex\_ai\_enabled](#input\_vertex\_ai\_enabled) | Whether to create a Workload Identity service account for Vertex AI access | `bool` | `false` | no |
 | <a name="input_vertex_ai_roles"></a> [vertex\_ai\_roles](#input\_vertex\_ai\_roles) | List of IAM roles to grant to the Vertex AI service account | `list(string)` | <pre>[<br/>  "roles/aiplatform.user"<br/>]</pre> | no |
 | <a name="input_vertex_ai_workload_identities"></a> [vertex\_ai\_workload\_identities](#input\_vertex\_ai\_workload\_identities) | Map of Kubernetes service accounts that need Vertex AI access. The key is the K8s service account name. | <pre>map(object({<br/>    namespace = string<br/>  }))</pre> | <pre>{<br/>  "intent": {<br/>    "namespace": "core"<br/>  }<br/>}</pre> | no |
+| <a name="input_vertex_code_execution_enabled"></a> [vertex\_code\_execution\_enabled](#input\_vertex\_code\_execution\_enabled) | Whether to create an empty Agent Platform (Agent Engine) instance that holds the platform's code execution sandboxes. Requires vertex\_ai\_enabled; the Vertex AI service account needs roles/aiplatform.user. | `bool` | `false` | no |
+| <a name="input_vertex_code_execution_region"></a> [vertex\_code\_execution\_region](#input\_vertex\_code\_execution\_region) | Region of the code execution instance; its sandboxes run there. Pick a region where Agent Platform Code Execution is available. Defaults to region. | `string` | `null` | no |
 | <a name="input_vpc_cidr"></a> [vpc\_cidr](#input\_vpc\_cidr) | Primary CIDR block for VPC network (used for documentation; GCP subnets define their own CIDRs) | `string` | `"10.0.0.0/16"` | no |
 
 ## Outputs
@@ -796,6 +843,8 @@ No modules.
 | <a name="output_general_storage_role_id"></a> [general\_storage\_role\_id](#output\_general\_storage\_role\_id) | Service account email for general storage workload access |
 | <a name="output_ingress_subnet_ids"></a> [ingress\_subnet\_ids](#output\_ingress\_subnet\_ids) | IDs of ingress subnets (proxy-only subnet for load balancers) |
 | <a name="output_kubectl_config_command"></a> [kubectl\_config\_command](#output\_kubectl\_config\_command) | Command to configure kubectl access |
+| <a name="output_litellm_code_execution_gcs_bucket_name"></a> [litellm\_code\_execution\_gcs\_bucket\_name](#output\_litellm\_code\_execution\_gcs\_bucket\_name) | GCS\_BUCKET\_NAME for the LiteLLM gateway: <bucket>/litellm-gateway, the folder its service account may use. Null when litellm\_code\_execution\_enabled is false. |
+| <a name="output_litellm_code_execution_service_account_email"></a> [litellm\_code\_execution\_service\_account\_email](#output\_litellm\_code\_execution\_service\_account\_email) | GCP service account email for the LiteLLM gateway (use as the iam.gke.io/gcp-service-account annotation on its Kubernetes service account). Null when litellm\_code\_execution\_enabled is false. |
 | <a name="output_logging_storage_id"></a> [logging\_storage\_id](#output\_logging\_storage\_id) | ID of the logging storage bucket |
 | <a name="output_logging_storage_name"></a> [logging\_storage\_name](#output\_logging\_storage\_name) | Name of the logging storage bucket |
 | <a name="output_logging_storage_region"></a> [logging\_storage\_region](#output\_logging\_storage\_region) | Region of the logging storage bucket |
@@ -815,5 +864,6 @@ No modules.
 | <a name="output_tfc_agent_status"></a> [tfc\_agent\_status](#output\_tfc\_agent\_status) | Terraform Cloud agent deployment status |
 | <a name="output_vertex_ai_service_account_email"></a> [vertex\_ai\_service\_account\_email](#output\_vertex\_ai\_service\_account\_email) | GCP service account email for Vertex AI workload identity (use as iam.gke.io/gcp-service-account annotation) |
 | <a name="output_vertex_ai_workload_identities"></a> [vertex\_ai\_workload\_identities](#output\_vertex\_ai\_workload\_identities) | Map of Kubernetes service accounts bound to the Vertex AI GCP service account |
+| <a name="output_vertex_code_execution_engine"></a> [vertex\_code\_execution\_engine](#output\_vertex\_code\_execution\_engine) | Code execution instance, projects/{project}/locations/{region}/reasoningEngines/{id} (set as the platform's VERTEX\_CODE\_EXECUTION\_ENGINE) |
 | <a name="output_workload_identity_pool"></a> [workload\_identity\_pool](#output\_workload\_identity\_pool) | Workload Identity pool for the GKE cluster |
 <!-- END_TF_DOCS -->

@@ -189,6 +189,52 @@ resource "google_service_account_iam_member" "vertex_ai_workload_identity" {
   depends_on = [google_container_cluster.main]
 }
 
+# ===== Workload Identity: LiteLLM Code Execution =====
+
+locals {
+  # The gateway's GCS_BUCKET_NAME folder; the IAM condition and the expiry rule use it.
+  litellm_code_execution_prefix = "litellm-gateway"
+}
+
+resource "google_service_account" "litellm" {
+  count        = var.litellm_code_execution_enabled ? 1 : 0
+  account_id   = "${local.name_prefix}-litellm"
+  display_name = "LiteLLM Code Execution Workload Identity SA for ${local.name_prefix}"
+
+  depends_on = [time_sleep.api_propagation, time_sleep.vertex_ai_api_propagation]
+}
+
+resource "google_project_iam_member" "litellm_aiplatform_user" {
+  count   = var.litellm_code_execution_enabled ? 1 : 0
+  project = var.gcp_project_id
+  role    = "roles/aiplatform.user"
+  member  = "serviceAccount:${google_service_account.litellm[0].email}"
+}
+
+resource "google_service_account_iam_member" "litellm_workload_identity" {
+  count              = var.litellm_code_execution_enabled ? 1 : 0
+  service_account_id = google_service_account.litellm[0].name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "serviceAccount:${var.gcp_project_id}.svc.id.goog[${var.litellm_code_execution_namespace}/${var.litellm_code_execution_service_account}]"
+
+  depends_on = [google_container_cluster.main]
+}
+
+# The condition gives no bucket-level list: a missing object under the prefix
+# still answers 404, since objects.get needs only storage.objects.get on that name.
+resource "google_storage_bucket_iam_member" "litellm_object_admin" {
+  count  = var.litellm_code_execution_enabled ? 1 : 0
+  bucket = google_storage_bucket.storage[0].name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${google_service_account.litellm[0].email}"
+
+  condition {
+    title       = "litellm-gateway-objects"
+    description = "Objects under ${local.litellm_code_execution_prefix}/ only"
+    expression  = "resource.name.startsWith(\"projects/_/buckets/${google_storage_bucket.storage[0].name}/objects/${local.litellm_code_execution_prefix}/\")"
+  }
+}
+
 # ===== Cluster Admin Access =====
 # Cluster admin access via IAM bindings
 

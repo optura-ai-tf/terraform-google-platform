@@ -565,6 +565,68 @@ variable "vertex_ai_roles" {
   default     = ["roles/aiplatform.user"]
 }
 
+variable "vertex_code_execution_enabled" {
+  description = "Whether to create an empty Agent Platform (Agent Engine) instance that holds the platform's code execution sandboxes. Requires vertex_ai_enabled; the Vertex AI service account needs roles/aiplatform.user."
+  type        = bool
+  default     = false
+}
+
+variable "vertex_code_execution_region" {
+  description = "Region of the code execution instance; its sandboxes run there. Pick a region where Agent Platform Code Execution is available. Defaults to region."
+  type        = string
+  default     = null
+}
+
+# ===== LiteLLM Code Execution =====
+
+variable "litellm_code_execution_enabled" {
+  description = <<-EOT
+    Create a service account for the LiteLLM gateway's native code execution
+    on Vertex AI: roles/aiplatform.user on the project, and object read, write
+    and delete under litellm-gateway/ in the general bucket, bound to the
+    gateway's Kubernetes service account through Workload Identity. Separate
+    from the vertex_ai service account. Requires vertex_ai_enabled and
+    storage_general_enabled.
+  EOT
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.litellm_code_execution_enabled || (var.vertex_ai_enabled && var.storage_general_enabled)
+    error_message = "litellm_code_execution_enabled requires vertex_ai_enabled and storage_general_enabled."
+  }
+}
+
+variable "litellm_code_execution_namespace" {
+  description = "Kubernetes namespace of the LiteLLM gateway"
+  type        = string
+  default     = "core"
+}
+
+variable "litellm_code_execution_service_account" {
+  description = "Kubernetes service account of the LiteLLM gateway"
+  type        = string
+  default     = "litellm"
+}
+
+variable "litellm_code_execution_expiration_days" {
+  description = <<-EOT
+    Delete objects under litellm-gateway/ in the general bucket this many days
+    after they are written. Null adds no rule. The rule does not need
+    litellm_code_execution_enabled, so objects left after the feature is turned
+    off still expire. With storage_general_versioning, a deleted object stays
+    noncurrent for storage_general_lifecycle_rules.noncurrent_days. Objects
+    moved to Nearline are billed for at least 30 days.
+  EOT
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.litellm_code_execution_expiration_days == null || try(var.litellm_code_execution_expiration_days >= 1 && floor(var.litellm_code_execution_expiration_days) == var.litellm_code_execution_expiration_days, false)
+    error_message = "litellm_code_execution_expiration_days must be null or a whole number of days, at least 1."
+  }
+}
+
 # ===== Access Configuration =====
 
 variable "access_mode" {

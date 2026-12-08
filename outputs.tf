@@ -59,7 +59,7 @@ output "kubectl_config_command" {
 
 output "cluster_ca_certificate" {
   description = "Base64 encoded cluster CA certificate"
-  value       = google_container_cluster.main.master_auth[0].cluster_ca_certificate
+  value       = one(google_container_cluster.main.master_auth[*].cluster_ca_certificate)
   sensitive   = true
 }
 
@@ -240,6 +240,21 @@ output "vertex_ai_workload_identities" {
       gcp_service_account = google_service_account.vertex_ai[0].email
     }
   } : {}
+}
+
+output "vertex_code_execution_engine" {
+  description = "Code execution instance, projects/{project}/locations/{region}/reasoningEngines/{id} (set as the platform's VERTEX_CODE_EXECUTION_ENGINE)"
+  value       = var.vertex_code_execution_enabled ? google_vertex_ai_reasoning_engine.code_execution[0].id : null
+}
+
+output "litellm_code_execution_service_account_email" {
+  description = "GCP service account email for the LiteLLM gateway (use as the iam.gke.io/gcp-service-account annotation on its Kubernetes service account). Null when litellm_code_execution_enabled is false."
+  value       = var.litellm_code_execution_enabled ? google_service_account.litellm[0].email : null
+}
+
+output "litellm_code_execution_gcs_bucket_name" {
+  description = "GCS_BUCKET_NAME for the LiteLLM gateway: <bucket>/litellm-gateway, the folder its service account may use. Null when litellm_code_execution_enabled is false."
+  value       = var.litellm_code_execution_enabled ? "${google_storage_bucket.storage[0].name}/${local.litellm_code_execution_prefix}" : null
 }
 
 # ===== Cost Estimation Output =====

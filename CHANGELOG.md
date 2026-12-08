@@ -6,6 +6,47 @@ form `gcp/platform/vX.Y.Z`.
 
 ## Unreleased
 
+## 0.9.0 — 2026-12-08
+
+### Added
+
+- **`vertex_code_execution_enabled`** creates an empty Agent Platform (Agent
+  Engine) instance, `<project_name>-<environment>-code-execution`, that holds
+  the platform's code execution sandboxes. Off by default. It requires
+  `vertex_ai_enabled`: the existing Vertex AI service account and its
+  `roles/aiplatform.user` cover the sandbox calls. Set the new
+  `vertex_code_execution_engine` output as the platform's
+  `VERTEX_CODE_EXECUTION_ENGINE`. `vertex_code_execution_region` picks the
+  instance's region (defaults to `region`); sandboxes run there, so pick a
+  region where Agent Platform Code Execution is available. Destroying or
+  replacing the instance also deletes any sandboxes still under it.
+- **`litellm_code_execution_enabled`** lets a LiteLLM gateway run native code
+  execution on Vertex AI. Off by default. It requires `vertex_ai_enabled` and
+  `storage_general_enabled`. It creates a service account for the gateway only,
+  with `roles/aiplatform.user` on the project, `roles/storage.objectAdmin` on
+  the general bucket limited to objects under `litellm-gateway/`, and Workload
+  Identity for the gateway's Kubernetes service account
+  (`litellm_code_execution_namespace`, default `core`;
+  `litellm_code_execution_service_account`, default `litellm`). The
+  `vertex_ai` service account does not change.
+- **`litellm_code_execution_expiration_days`** deletes objects under
+  `litellm-gateway/` that many days after they are written. Default `null`
+  adds no rule.
+- **Outputs `litellm_code_execution_service_account_email`** (the
+  `iam.gke.io/gcp-service-account` annotation) **and
+  `litellm_code_execution_gcs_bucket_name`** (the gateway's `GCS_BUCKET_NAME`,
+  `<bucket>/litellm-gateway`).
+
+### Changed
+
+- **The `google` provider must be `>= 7.25`** (was `>= 6.0`), the first release
+  with `deletion_policy` on `google_vertex_ai_reasoning_engine`. A root whose
+  lock file holds an older `google` provider fails `init` until you run
+  `terraform init -upgrade`.
+- **`cluster_ca_certificate` output** reads the CA with `one(...)`, so a plan
+  against mocked providers in `terraform test` gets null, not an index error.
+  Real plans and applies are unchanged.
+
 ## 0.8.1 — 2026-11-13
 
 ### Added
