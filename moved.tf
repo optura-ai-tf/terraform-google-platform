@@ -138,3 +138,8 @@ removed {
     destroy = false
   }
 }
+
+moved {
+  from = google_storage_bucket_iam_member.litellm_object_admin[0]
+  to   = google_storage_bucket_iam_member.litellm_object_admin["litellm"]
+}

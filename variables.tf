@@ -566,7 +566,7 @@ variable "vertex_ai_roles" {
 }
 
 variable "vertex_code_execution_enabled" {
-  description = "Whether to create an empty Agent Platform (Agent Engine) instance that holds the platform's code execution sandboxes. Requires vertex_ai_enabled; the Vertex AI service account needs roles/aiplatform.user."
+  description = "Whether to create an empty Agent Platform (Agent Engine) instance that holds the platform's code execution sandboxes. litellm_code_execution_enabled also creates it. Requires vertex_ai_enabled; the Vertex AI service account needs roles/aiplatform.user."
   type        = bool
   default     = false
 }
@@ -581,12 +581,13 @@ variable "vertex_code_execution_region" {
 
 variable "litellm_code_execution_enabled" {
   description = <<-EOT
-    Create a service account for the LiteLLM gateway's native code execution
-    on Vertex AI: roles/aiplatform.user on the project, and object read, write
+    Create the code execution instance and a service account for the LiteLLM
+    gateway's native code execution on Vertex AI: roles/aiplatform.user on the project, and object read, write
     and delete under litellm-gateway/ in the general bucket, bound to the
     gateway's Kubernetes service account through Workload Identity. Separate
-    from the vertex_ai service account. Requires vertex_ai_enabled and
-    storage_general_enabled.
+    from the vertex_ai service account unless
+    litellm_code_execution_service_accounts names it. Requires
+    vertex_ai_enabled and storage_general_enabled.
   EOT
   type        = bool
   default     = false
@@ -594,6 +595,48 @@ variable "litellm_code_execution_enabled" {
   validation {
     condition     = !var.litellm_code_execution_enabled || (var.vertex_ai_enabled && var.storage_general_enabled)
     error_message = "litellm_code_execution_enabled requires vertex_ai_enabled and storage_general_enabled."
+  }
+}
+
+variable "litellm_code_execution_service_accounts" {
+  description = <<-EOT
+    Service accounts this module creates that get litellm_code_execution_enabled's
+    grants instead of a separate gateway service account, such as ["vertex_ai"]
+    where the gateway runs as a Kubernetes service account bound in
+    vertex_ai_workload_identities (such as Intent's). The only name is
+    `vertex_ai` (requires vertex_ai_enabled and a non-empty
+    vertex_ai_workload_identities); it gets roles/aiplatform.user alongside
+    vertex_ai_roles. When set, no `litellm` service
+    account is created and litellm_code_execution_namespace and
+    litellm_code_execution_service_account are not used. Null: the separate
+    `litellm` service account.
+  EOT
+  type        = list(string)
+  default     = null
+
+  validation {
+    condition     = var.litellm_code_execution_service_accounts == null || var.litellm_code_execution_enabled
+    error_message = "litellm_code_execution_service_accounts has no effect unless litellm_code_execution_enabled is true."
+  }
+
+  validation {
+    condition     = var.litellm_code_execution_service_accounts == null || length(coalesce(var.litellm_code_execution_service_accounts, [])) > 0
+    error_message = "litellm_code_execution_service_accounts must name at least one service account, or be null for the separate `litellm` one."
+  }
+
+  validation {
+    condition     = alltrue([for k in coalesce(var.litellm_code_execution_service_accounts, []) : contains(var.vertex_ai_enabled ? ["vertex_ai"] : [], k)])
+    error_message = "Each litellm_code_execution_service_accounts entry must be a service account this module creates: `vertex_ai` when vertex_ai_enabled is true."
+  }
+
+  validation {
+    condition     = length(distinct(coalesce(var.litellm_code_execution_service_accounts, []))) == length(coalesce(var.litellm_code_execution_service_accounts, []))
+    error_message = "litellm_code_execution_service_accounts must not repeat a name."
+  }
+
+  validation {
+    condition     = !contains(coalesce(var.litellm_code_execution_service_accounts, []), "vertex_ai") || length(var.vertex_ai_workload_identities) > 0
+    error_message = "litellm_code_execution_service_accounts = [\"vertex_ai\"] needs the gateway's Kubernetes service account in vertex_ai_workload_identities."
   }
 }
 

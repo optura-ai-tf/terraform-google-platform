@@ -364,8 +364,12 @@ Default: **`false`**. Set it to `true` to let a LiteLLM gateway run native code
 execution on Vertex AI. Requires `vertex_ai_enabled = true` and
 `storage_general_enabled = true`; the plan fails without them.
 
-The module creates a service account for the gateway only. It does not change
-the `vertex_ai` service account. The gateway's service account gets:
+It also creates the code execution instance, as `vertex_code_execution_enabled`
+does, in `vertex_code_execution_region` (default `region`). Pick a region where
+Agent Platform Code Execution is available.
+
+By default the module creates a service account for the gateway only. It does
+not change the `vertex_ai` service account. The gateway's service account gets:
 
 - `roles/aiplatform.user` on the project.
 - `roles/storage.objectAdmin` on the general bucket, limited by an IAM condition
@@ -378,6 +382,24 @@ the `vertex_ai` service account. The gateway's service account gets:
 | `litellm_code_execution_namespace` | `core` | Kubernetes namespace of the gateway |
 | `litellm_code_execution_service_account` | `litellm` | Kubernetes service account of the gateway |
 | `litellm_code_execution_expiration_days` | `null` | Delete objects under `litellm-gateway/` this many days after they are written. `null` adds no rule. The rule stays when the feature is off, so leftover objects still expire. |
+| `litellm_code_execution_service_accounts` | `null` | Service accounts this module creates that get the grants instead of a gateway service account (see below) |
+
+A gateway that runs as a Kubernetes service account already bound in
+`vertex_ai_workload_identities`, such as Intent's `core/intent`, can name the
+`vertex_ai` service account instead:
+
+```hcl
+litellm_code_execution_enabled          = true
+litellm_code_execution_service_accounts = ["vertex_ai"]
+```
+
+`vertex_ai` is the only name today. It needs `vertex_ai_enabled` and a
+non-empty `vertex_ai_workload_identities`. No gateway service account or
+Workload Identity binding is created. The named service account gets the
+`litellm-gateway/` object access, and `roles/aiplatform.user` is added to its
+`vertex_ai_roles` bindings if missing. `litellm_code_execution_service_account_email`
+returns the first named service account's email. The plan fails if a name is
+unknown or repeated, the list is empty, or `litellm_code_execution_enabled` is off.
 
 Set these on the gateway from the outputs:
 
@@ -385,6 +407,7 @@ Set these on the gateway from the outputs:
 |---|---|
 | `litellm_code_execution_service_account_email` | `iam.gke.io/gcp-service-account` annotation on the gateway's Kubernetes service account |
 | `litellm_code_execution_gcs_bucket_name` | `GCS_BUCKET_NAME` env var (`<bucket>/litellm-gateway`). `GCS_BATCH_BUCKET_NAME` takes precedence: leave it unset or give it the same value. |
+| `vertex_code_execution_engine` | `OPTURA_CODE_EXECUTION_VERTEX_ENGINE` env var, and the platform's `VERTEX_CODE_EXECUTION_ENGINE` |
 
 The general bucket moves objects to Nearline after
 `storage_general_lifecycle_rules.nearline_after_days` (default 90), and Nearline
@@ -760,10 +783,11 @@ No modules.
 | <a name="input_gcp_project_id"></a> [gcp\_project\_id](#input\_gcp\_project\_id) | GCP project ID for all resources | `string` | n/a | yes |
 | <a name="input_kubernetes_version"></a> [kubernetes\_version](#input\_kubernetes\_version) | Kubernetes version for GKE cluster | `string` | `"1.35"` | no |
 | <a name="input_labels"></a> [labels](#input\_labels) | Additional labels to apply to all resources | `map(string)` | `{}` | no |
-| <a name="input_litellm_code_execution_enabled"></a> [litellm\_code\_execution\_enabled](#input\_litellm\_code\_execution\_enabled) | Create a service account for the LiteLLM gateway's native code execution<br/>on Vertex AI: roles/aiplatform.user on the project, and object read, write<br/>and delete under litellm-gateway/ in the general bucket, bound to the<br/>gateway's Kubernetes service account through Workload Identity. Separate<br/>from the vertex\_ai service account. Requires vertex\_ai\_enabled and<br/>storage\_general\_enabled. | `bool` | `false` | no |
+| <a name="input_litellm_code_execution_enabled"></a> [litellm\_code\_execution\_enabled](#input\_litellm\_code\_execution\_enabled) | Create the code execution instance and a service account for the LiteLLM<br/>gateway's native code execution on Vertex AI: roles/aiplatform.user on the project, and object read, write<br/>and delete under litellm-gateway/ in the general bucket, bound to the<br/>gateway's Kubernetes service account through Workload Identity. Separate<br/>from the vertex\_ai service account unless<br/>litellm\_code\_execution\_service\_accounts names it. Requires<br/>vertex\_ai\_enabled and storage\_general\_enabled. | `bool` | `false` | no |
 | <a name="input_litellm_code_execution_expiration_days"></a> [litellm\_code\_execution\_expiration\_days](#input\_litellm\_code\_execution\_expiration\_days) | Delete objects under litellm-gateway/ in the general bucket this many days<br/>after they are written. Null adds no rule. The rule does not need<br/>litellm\_code\_execution\_enabled, so objects left after the feature is turned<br/>off still expire. With storage\_general\_versioning, a deleted object stays<br/>noncurrent for storage\_general\_lifecycle\_rules.noncurrent\_days. Objects<br/>moved to Nearline are billed for at least 30 days. | `number` | `null` | no |
 | <a name="input_litellm_code_execution_namespace"></a> [litellm\_code\_execution\_namespace](#input\_litellm\_code\_execution\_namespace) | Kubernetes namespace of the LiteLLM gateway | `string` | `"core"` | no |
 | <a name="input_litellm_code_execution_service_account"></a> [litellm\_code\_execution\_service\_account](#input\_litellm\_code\_execution\_service\_account) | Kubernetes service account of the LiteLLM gateway | `string` | `"litellm"` | no |
+| <a name="input_litellm_code_execution_service_accounts"></a> [litellm\_code\_execution\_service\_accounts](#input\_litellm\_code\_execution\_service\_accounts) | Service accounts this module creates that get litellm\_code\_execution\_enabled's<br/>grants instead of a separate gateway service account, such as ["vertex\_ai"]<br/>where the gateway runs as a Kubernetes service account bound in<br/>vertex\_ai\_workload\_identities (such as Intent's). The only name is<br/>`vertex_ai` (requires vertex\_ai\_enabled and a non-empty<br/>vertex\_ai\_workload\_identities); it gets roles/aiplatform.user alongside<br/>vertex\_ai\_roles. When set, no `litellm` service<br/>account is created and litellm\_code\_execution\_namespace and<br/>litellm\_code\_execution\_service\_account are not used. Null: the separate<br/>`litellm` service account. | `list(string)` | `null` | no |
 | <a name="input_master_ipv4_cidr_block"></a> [master\_ipv4\_cidr\_block](#input\_master\_ipv4\_cidr\_block) | CIDR block for GKE master nodes (must be /28, cannot overlap with other subnets) | `string` | `"172.16.0.0/28"` | no |
 | <a name="input_max_pods_per_node"></a> [max\_pods\_per\_node](#input\_max\_pods\_per\_node) | Maximum pods per node for every node pool. 110 is the GKE Standard default. Each node reserves a pods\_cidr block of at least twice this value (110 takes a /24), so raising it lowers the node count pods\_cidr can hold. Set it before the first apply: changing it later destroys every node pool, system included, before creating the new ones, so the cluster has no nodes until they are ready. Ignored when autopilot\_enabled = true. | `number` | `110` | no |
 | <a name="input_monitoring_enabled"></a> [monitoring\_enabled](#input\_monitoring\_enabled) | Whether to enable GKE monitoring (Cloud Monitoring integration) | `bool` | `true` | no |
@@ -808,7 +832,7 @@ No modules.
 | <a name="input_vertex_ai_enabled"></a> [vertex\_ai\_enabled](#input\_vertex\_ai\_enabled) | Whether to create a Workload Identity service account for Vertex AI access | `bool` | `false` | no |
 | <a name="input_vertex_ai_roles"></a> [vertex\_ai\_roles](#input\_vertex\_ai\_roles) | List of IAM roles to grant to the Vertex AI service account | `list(string)` | <pre>[<br/>  "roles/aiplatform.user"<br/>]</pre> | no |
 | <a name="input_vertex_ai_workload_identities"></a> [vertex\_ai\_workload\_identities](#input\_vertex\_ai\_workload\_identities) | Map of Kubernetes service accounts that need Vertex AI access. The key is the K8s service account name. | <pre>map(object({<br/>    namespace = string<br/>  }))</pre> | <pre>{<br/>  "intent": {<br/>    "namespace": "core"<br/>  }<br/>}</pre> | no |
-| <a name="input_vertex_code_execution_enabled"></a> [vertex\_code\_execution\_enabled](#input\_vertex\_code\_execution\_enabled) | Whether to create an empty Agent Platform (Agent Engine) instance that holds the platform's code execution sandboxes. Requires vertex\_ai\_enabled; the Vertex AI service account needs roles/aiplatform.user. | `bool` | `false` | no |
+| <a name="input_vertex_code_execution_enabled"></a> [vertex\_code\_execution\_enabled](#input\_vertex\_code\_execution\_enabled) | Whether to create an empty Agent Platform (Agent Engine) instance that holds the platform's code execution sandboxes. litellm\_code\_execution\_enabled also creates it. Requires vertex\_ai\_enabled; the Vertex AI service account needs roles/aiplatform.user. | `bool` | `false` | no |
 | <a name="input_vertex_code_execution_region"></a> [vertex\_code\_execution\_region](#input\_vertex\_code\_execution\_region) | Region of the code execution instance; its sandboxes run there. Pick a region where Agent Platform Code Execution is available. Defaults to region. | `string` | `null` | no |
 | <a name="input_vpc_cidr"></a> [vpc\_cidr](#input\_vpc\_cidr) | Primary CIDR block for VPC network (used for documentation; GCP subnets define their own CIDRs) | `string` | `"10.0.0.0/16"` | no |
 
@@ -844,7 +868,7 @@ No modules.
 | <a name="output_ingress_subnet_ids"></a> [ingress\_subnet\_ids](#output\_ingress\_subnet\_ids) | IDs of ingress subnets (proxy-only subnet for load balancers) |
 | <a name="output_kubectl_config_command"></a> [kubectl\_config\_command](#output\_kubectl\_config\_command) | Command to configure kubectl access |
 | <a name="output_litellm_code_execution_gcs_bucket_name"></a> [litellm\_code\_execution\_gcs\_bucket\_name](#output\_litellm\_code\_execution\_gcs\_bucket\_name) | GCS\_BUCKET\_NAME for the LiteLLM gateway: <bucket>/litellm-gateway, the folder its service account may use. Null when litellm\_code\_execution\_enabled is false. |
-| <a name="output_litellm_code_execution_service_account_email"></a> [litellm\_code\_execution\_service\_account\_email](#output\_litellm\_code\_execution\_service\_account\_email) | GCP service account email for the LiteLLM gateway (use as the iam.gke.io/gcp-service-account annotation on its Kubernetes service account). Null when litellm\_code\_execution\_enabled is false. |
+| <a name="output_litellm_code_execution_service_account_email"></a> [litellm\_code\_execution\_service\_account\_email](#output\_litellm\_code\_execution\_service\_account\_email) | GCP service account email for the LiteLLM gateway (use as the iam.gke.io/gcp-service-account annotation on its Kubernetes service account): the first of litellm\_code\_execution\_service\_accounts when that is set. Null when litellm\_code\_execution\_enabled is false. |
 | <a name="output_logging_storage_id"></a> [logging\_storage\_id](#output\_logging\_storage\_id) | ID of the logging storage bucket |
 | <a name="output_logging_storage_name"></a> [logging\_storage\_name](#output\_logging\_storage\_name) | Name of the logging storage bucket |
 | <a name="output_logging_storage_region"></a> [logging\_storage\_region](#output\_logging\_storage\_region) | Region of the logging storage bucket |

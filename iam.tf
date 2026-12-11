@@ -173,7 +173,7 @@ resource "google_service_account" "vertex_ai" {
 }
 
 resource "google_project_iam_member" "vertex_ai" {
-  for_each = var.vertex_ai_enabled ? toset(var.vertex_ai_roles) : toset([])
+  for_each = var.vertex_ai_enabled ? setunion(var.vertex_ai_roles, contains(local.litellm_code_execution_named, "vertex_ai") ? ["roles/aiplatform.user"] : []) : toset([])
   project  = var.gcp_project_id
   role     = each.value
   member   = "serviceAccount:${google_service_account.vertex_ai[0].email}"
@@ -194,10 +194,29 @@ resource "google_service_account_iam_member" "vertex_ai_workload_identity" {
 locals {
   # The gateway's GCS_BUCKET_NAME folder; the IAM condition and the expiry rule use it.
   litellm_code_execution_prefix = "litellm-gateway"
+
+  litellm_code_execution_own_sa = var.litellm_code_execution_enabled && var.litellm_code_execution_service_accounts == null
+
+  litellm_code_execution_named = var.litellm_code_execution_enabled ? distinct(coalesce(var.litellm_code_execution_service_accounts, [])) : []
+
+  module_service_account_emails = {
+    vertex_ai = one(google_service_account.vertex_ai[*].email)
+  }
+
+  litellm_code_execution_service_accounts = merge(
+    local.litellm_code_execution_own_sa ? { litellm = google_service_account.litellm[0].email } : {},
+    { for k in local.litellm_code_execution_named : k => local.module_service_account_emails[k] },
+  )
+
+  litellm_code_execution_sa_email = (
+    !var.litellm_code_execution_enabled ? null :
+    local.litellm_code_execution_own_sa ? google_service_account.litellm[0].email :
+    local.module_service_account_emails[local.litellm_code_execution_named[0]]
+  )
 }
 
 resource "google_service_account" "litellm" {
-  count        = var.litellm_code_execution_enabled ? 1 : 0
+  count        = local.litellm_code_execution_own_sa ? 1 : 0
   account_id   = "${local.name_prefix}-litellm"
   display_name = "LiteLLM Code Execution Workload Identity SA for ${local.name_prefix}"
 
@@ -205,14 +224,14 @@ resource "google_service_account" "litellm" {
 }
 
 resource "google_project_iam_member" "litellm_aiplatform_user" {
-  count   = var.litellm_code_execution_enabled ? 1 : 0
+  count   = local.litellm_code_execution_own_sa ? 1 : 0
   project = var.gcp_project_id
   role    = "roles/aiplatform.user"
   member  = "serviceAccount:${google_service_account.litellm[0].email}"
 }
 
 resource "google_service_account_iam_member" "litellm_workload_identity" {
-  count              = var.litellm_code_execution_enabled ? 1 : 0
+  count              = local.litellm_code_execution_own_sa ? 1 : 0
   service_account_id = google_service_account.litellm[0].name
   role               = "roles/iam.workloadIdentityUser"
   member             = "serviceAccount:${var.gcp_project_id}.svc.id.goog[${var.litellm_code_execution_namespace}/${var.litellm_code_execution_service_account}]"
@@ -223,10 +242,10 @@ resource "google_service_account_iam_member" "litellm_workload_identity" {
 # The condition gives no bucket-level list: a missing object under the prefix
 # still answers 404, since objects.get needs only storage.objects.get on that name.
 resource "google_storage_bucket_iam_member" "litellm_object_admin" {
-  count  = var.litellm_code_execution_enabled ? 1 : 0
-  bucket = google_storage_bucket.storage[0].name
-  role   = "roles/storage.objectAdmin"
-  member = "serviceAccount:${google_service_account.litellm[0].email}"
+  for_each = local.litellm_code_execution_service_accounts
+  bucket   = google_storage_bucket.storage[0].name
+  role     = "roles/storage.objectAdmin"
+  member   = "serviceAccount:${each.value}"
 
   condition {
     title       = "litellm-gateway-objects"

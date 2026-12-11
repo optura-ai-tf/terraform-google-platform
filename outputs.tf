@@ -244,12 +244,12 @@ output "vertex_ai_workload_identities" {
 
 output "vertex_code_execution_engine" {
   description = "Code execution instance, projects/{project}/locations/{region}/reasoningEngines/{id} (set as the platform's VERTEX_CODE_EXECUTION_ENGINE)"
-  value       = var.vertex_code_execution_enabled ? google_vertex_ai_reasoning_engine.code_execution[0].id : null
+  value       = local.vertex_code_execution_instance ? google_vertex_ai_reasoning_engine.code_execution[0].id : null
 }
 
 output "litellm_code_execution_service_account_email" {
-  description = "GCP service account email for the LiteLLM gateway (use as the iam.gke.io/gcp-service-account annotation on its Kubernetes service account). Null when litellm_code_execution_enabled is false."
-  value       = var.litellm_code_execution_enabled ? google_service_account.litellm[0].email : null
+  description = "GCP service account email for the LiteLLM gateway (use as the iam.gke.io/gcp-service-account annotation on its Kubernetes service account): the first of litellm_code_execution_service_accounts when that is set. Null when litellm_code_execution_enabled is false."
+  value       = local.litellm_code_execution_sa_email
 }
 
 output "litellm_code_execution_gcs_bucket_name" {

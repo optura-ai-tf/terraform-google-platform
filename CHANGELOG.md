@@ -6,6 +6,34 @@ form `gcp/platform/vX.Y.Z`.
 
 ## Unreleased
 
+## 0.10.0 — 2026-12-11
+
+### Added
+
+- **`litellm_code_execution_service_accounts`** (default `null`) names
+  service accounts this module creates that get
+  `litellm_code_execution_enabled`'s grants instead of a separate gateway
+  service account, such as `["vertex_ai"]` for a gateway that runs as a
+  Kubernetes service account in `vertex_ai_workload_identities`, like Intent's.
+  A named account gets the `litellm-gateway/` object access, `vertex_ai` also
+  gets `roles/aiplatform.user` among its `vertex_ai_roles` bindings, and
+  `litellm_code_execution_service_account_email` returns the first one's email.
+  A plan fails if a name is unknown or repeated, the list is empty, or
+  `litellm_code_execution_enabled` is off. `vertex_ai` needs
+  `vertex_ai_enabled` and a non-empty `vertex_ai_workload_identities`.
+  - The gateway's bucket grant moves from `[0]` to `["litellm"]` through a
+    `moved` block; existing callers see no change.
+
+### Changed
+
+- **`litellm_code_execution_enabled` also creates the code execution
+  instance**, so a gateway setup needs one flag. `vertex_code_execution_enabled`
+  still creates it on its own. A root that sets both sees no change.
+  - A root with only `litellm_code_execution_enabled` gets a new instance on
+    its next apply, in `vertex_code_execution_region` (default `region`). Set
+    that to a region where Agent Platform Code Execution is available before
+    upgrading, or the apply fails.
+
 ## 0.9.0 — 2026-12-08
 
 ### Added
